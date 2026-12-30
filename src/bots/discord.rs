@@ -3,37 +3,52 @@
 use std::sync::Arc;
 
 use needle_discord_metacog::card::{Card, FOOTER, MAX_INPUT_CHARS};
-use needle_discord_metacog::MetacogAssistantEngine;
+use needle_discord_metacog::flow::{Flow, COMMANDS};
 use serenity::all::{
-    Command, CommandOptionType, CreateCommand, CreateCommandOption, CreateEmbed,
-    CreateEmbedFooter, CreateInteractionResponse, CreateInteractionResponseMessage, GatewayIntents,
-    Interaction, Ready,
+    Command, CommandOptionType, CreateActionRow, CreateButton, CreateCommand, CreateCommandOption,
+    CreateEmbed, CreateEmbedFooter, CreateInteractionResponse, CreateInteractionResponseMessage,
+    GatewayIntents, Interaction, Ready,
 };
 use serenity::async_trait;
 use serenity::prelude::{Client, Context, EventHandler};
 
-struct Handler(Arc<MetacogAssistantEngine>);
+struct Handler(Arc<Flow>);
 
-pub fn embed(card: Card) -> CreateEmbed {
-    CreateEmbed::new()
+fn message(card: Card) -> CreateInteractionResponse {
+    let buttons: Vec<CreateButton> = card
+        .buttons
+        .into_iter()
+        .map(|(label, id)| CreateButton::new(id).label(label))
+        .collect();
+    let embed = CreateEmbed::new()
         .title(card.title)
         .description(card.body)
         .fields(card.fields.into_iter().map(|(n, v)| (n, v, false)))
-        .footer(CreateEmbedFooter::new(FOOTER))
+        .footer(CreateEmbedFooter::new(FOOTER));
+    let mut reply = CreateInteractionResponseMessage::new().embed(embed).ephemeral(true);
+    if !buttons.is_empty() {
+        // Discord allows five buttons per row; no question has more than four.
+        reply = reply.components(vec![CreateActionRow::Buttons(buttons)]);
+    }
+    CreateInteractionResponse::Message(reply)
 }
 
 #[async_trait]
 impl EventHandler for Handler {
     async fn ready(&self, ctx: Context, ready: Ready) {
-        let text = CreateCommandOption::new(CommandOptionType::String, "text", "What is on your mind")
-            .required(true)
-            .max_length(MAX_INPUT_CHARS as u16);
-        let commands = vec![
-            CreateCommand::new("reflect")
-                .description("Get a reflection question")
-                .add_option(text),
-            CreateCommand::new("help").description("How to use MetaEye"),
-        ];
+        let commands = COMMANDS
+            .iter()
+            .map(|(name, description)| {
+                let command = CreateCommand::new(*name).description(*description);
+                if *name != "answer" {
+                    return command;
+                }
+                let text = CreateCommandOption::new(CommandOptionType::String, "text", "Your answer")
+                    .required(true)
+                    .max_length(MAX_INPUT_CHARS as u16);
+                command.add_option(text)
+            })
+            .collect();
         match Command::set_global_commands(&ctx.http, commands).await {
             Ok(_) => println!("discord: ready as {}", ready.user.name),
             Err(e) => eprintln!("discord: command registration failed: {e}"),
@@ -41,31 +56,30 @@ impl EventHandler for Handler {
     }
 
     async fn interaction_create(&self, ctx: Context, interaction: Interaction) {
-        let Interaction::Command(cmd) = interaction else {
-            return;
-        };
-        let card = match cmd.data.name.as_str() {
-            "reflect" => {
+        let result = match interaction {
+            Interaction::Command(cmd) => {
                 let text = cmd.data.options.first().and_then(|o| o.value.as_str()).unwrap_or("");
                 let session = format!("discord:{}:{}", cmd.channel_id, cmd.user.id);
-                Card::reflect(&self.0, &session, text)
+                let card = self.0.command(&session, &cmd.data.name, text);
+                cmd.create_response(&ctx.http, message(card)).await
             }
-            _ => Card::help(),
+            Interaction::Component(press) => {
+                let session = format!("discord:{}:{}", press.channel_id, press.user.id);
+                let card = self.0.press(&session, &press.data.custom_id);
+                press.create_response(&ctx.http, message(card)).await
+            }
+            _ => return,
         };
-        let message = CreateInteractionResponseMessage::new()
-            .embed(embed(card))
-            .ephemeral(true);
-        let response = CreateInteractionResponse::Message(message);
-        if let Err(e) = cmd.create_response(&ctx.http, response).await {
+        if let Err(e) = result {
             eprintln!("discord: reply failed: {e}");
         }
     }
 }
 
-pub async fn run(token: String, engine: Arc<MetacogAssistantEngine>) {
-    // Slash commands need no privileged intents and no message content access.
+pub async fn run(token: String, flow: Arc<Flow>) {
+    // Commands and buttons need no privileged intents or message content access.
     let client = Client::builder(token, GatewayIntents::empty())
-        .event_handler(Handler(engine))
+        .event_handler(Handler(flow))
         .await;
     let result = match client {
         Ok(mut c) => c.start().await,

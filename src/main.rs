@@ -5,6 +5,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 
+use needle_discord_metacog::flow::Flow;
 use needle_discord_metacog::{
     sanitize_runtime_environment, verify_qssu_contracts, CactusNeedleEngine,
     MetacogAssistantEngine, MetricsExporter,
@@ -29,12 +30,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let metacog = Arc::new(MetacogAssistantEngine::new(needle, metrics.clone()));
 
     // Each bot starts only when its token is set.
+    let flow = Arc::new(Flow::default());
     let token = |name: &str| env::var(name).ok().filter(|t| !t.trim().is_empty());
     if let Some(t) = token("DISCORD_BOT_TOKEN") {
-        tokio::spawn(bots::discord::run(t, metacog.clone()));
+        tokio::spawn(bots::discord::run(t, flow.clone()));
     }
     if let Some(t) = token("TELEGRAM_BOT_TOKEN") {
-        tokio::spawn(bots::telegram::run(t, metacog.clone()));
+        tokio::spawn(bots::telegram::run(t, flow.clone()));
     }
 
     let port = env::var("PORT").unwrap_or_else(|_| "8080".to_string());

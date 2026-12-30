@@ -1,6 +1,6 @@
 # MetaEye-Void: use cases and status
 
-The engine today is keyword rules plus fixed replies. It has no language model, speech recognition or voice synthesis.
+The bots follow a fixed question tree; the local HTTP API uses keyword rules. The project has no language model, speech recognition or voice synthesis.
 It is a reflection aid, not a medical, psychological or diagnostic tool.
 
 ## Run the bots
@@ -11,19 +11,23 @@ Set one or both tokens in the environment (never commit them), then start the ap
     export TELEGRAM_BOT_TOKEN=...   # @BotFather
     cargo run --release
 
-- Discord: invite with the `bot` and `applications.commands` scopes, then use `/reflect` or `/help`. Replies are embeds visible only to you.
-- Telegram: in a private chat send any text; in groups use `/reflect text`. Group replies are visible to the whole group.
+- Discord: invite with the `bot` and `applications.commands` scopes, then use `/start` or `/help`, and answer with buttons or `/answer`. Replies are embeds visible only to you.
+- Telegram: in a private chat send `/start`, then type answers; in groups use `/answer`. Group replies are visible to the whole group.
 
-## Use cases it can support now (bots and local HTTP API)
+## Use cases it supports now (bots)
 
-| Use case | Who | How it works today | Limit |
-|---|---|---|---|
-| Guided self-reflection | You, journaling | A sentence about a rule, belief or block returns one follow-up question (EN, partly CZ) | Fixed replies |
-| Tangent parking | Study or design session | "off topic", "drift", "tangent" store the sentence in a parking list | Kept in memory only, lost on restart |
-| Term disambiguation | Writing, research notes | "disambiguate", "NLP" ask which meaning is intended | Always logs the term "metaprogram" |
-| Rule-routing prototype | Developer | Test how utterances map to five tools, with `/metrics` counters | Keyword matching |
+| Use case | Keyword | What it walks through |
+|---|---|---|
+| Getting unstuck on a task | `stuck` | Goal, blocker, next step or missing help |
+| Making a decision | `decide` | Options, what matters, risk or outside view |
+| Checking a belief or rule | `belief` | Source, evidence both ways, rewrite |
+| Recovering lost focus | `focus` | Goal, distraction, park or drop it |
 
-Example:
+Every topic ends with one step for the next 10 minutes and a summary. English only, kept in memory.
+
+## Local HTTP API
+
+Keyword rules with five tools and `/metrics` counters, for developers testing routing.
 
     curl -s localhost:8080/api/metacog/turn -d '{"session_id":"s1","user_id":"me","utterance":"this is off topic","language":"EN"}'
 
@@ -51,8 +55,8 @@ Example:
 - `TokenManager` is an FNV hash, not PASETO, and must not protect anything.
 - Sessions live in memory (at most 1000) and are lost on restart.
 - Anyone who can reach the bot can use it; there is no allowlist or rate limit.
-- The Czech shorthand reply says the macro is verified and saved; nothing is saved.
-- There is no confirmation step before a shorthand is marked verified.
+- HTTP API: the Czech shorthand reply says the macro is verified and saved; nothing is saved.
+- HTTP API: there is no confirmation step before a shorthand is marked verified.
 - `/api/embed` returns a token-hash vector, not a model embedding.
 - `README_DEPLOYMENT_CS.md` overstates what is implemented.
 - No LICENSE file, although `Cargo.toml` says MIT OR Apache-2.0.
