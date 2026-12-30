@@ -1,7 +1,7 @@
 # Stage 1: Hermetic Offline Verification & Build
-FROM rust:1.82-slim-bookworm AS builder
+FROM rust:1.101-slim-bookworm AS builder
 WORKDIR /workspace
-COPY Cargo.toml build.rs sqlx-data.json ./
+COPY Cargo.toml Cargo.lock build.rs sqlx-data.json ./
 COPY contracts ./contracts
 COPY proto ./proto
 COPY src ./src
@@ -21,11 +21,12 @@ USER nonroot:nonroot
 ENV NEEDLE_TELEMETRY=0 \
     DO_NOT_TRACK=1 \
     PORT=8080 \
+    HOST=0.0.0.0 \
     RUST_LOG=info
 
 COPY --from=builder --chown=nonroot:nonroot /workspace/target/release/needle-discord-metacog /app/needle-discord-metacog
 COPY --from=builder --chown=nonroot:nonroot /workspace/contracts /app/contracts
 COPY --from=builder --chown=nonroot:nonroot /workspace/proto /app/proto
 
-EXPOSE 8080 50051
+EXPOSE 8080
 ENTRYPOINT ["/app/needle-discord-metacog"]

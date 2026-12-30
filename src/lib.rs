@@ -1,5 +1,5 @@
 #![forbid(unsafe_op_in_unsafe_fn)]
-pub mod discord_bot;
+pub mod card;
 
 use std::collections::HashMap;
 use std::env;
@@ -17,6 +17,8 @@ pub const EMBEDDING_DIM: usize = 3072;
 pub const CONFIDENCE_FLOOR: f32 = 0.10;
 pub const AUTONOMOUS_ACT_THRESHOLD: f32 = 0.75;
 pub const MAX_VOCAL_WORDS: usize = 60;
+pub const MAX_SESSIONS: usize = 1000;
+pub const MAX_PARKED: usize = 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SystemError {
@@ -380,31 +382,31 @@ impl CactusNeedleEngine {
                 "audit_biocomputer_metaprogram",
                 "Audit a personal belief, stored program, or metaprogram across Lilly's 11-level biocomputer hierarchy and apply scientistic flattening.",
                 serde_json::to_string(&schema_for!(AuditBiocomputerMetaprogramArgs)).unwrap_or_default(),
-                Some(r"(?i)(audit|biocomputer|level\s*[5-9]|metaprogram\s+rule|scientistic|flattening|autopilot)"),
+                Some(r"(?i)\b(audit|biocomputer|level\s*[5-9]|metaprogram\s+rule|scientistic|flattening|autopilot)\b"),
             ),
             (
                 "navigate_amnesic_maze",
                 "Resolve an amnesic blockade, mental blank, blackout, melting maze, or locked door by opacifying the lock and applying The Key is No Key topological inversion.",
                 serde_json::to_string(&schema_for!(NavigateAmnesicMazeArgs)).unwrap_or_default(),
-                Some(r"(?i)(amnesic|blockade|blackout|melting\s+maze|melting\s+floor|locked\s+door|key\s+is\s+no\s+key|mental\s+blank|blok[aá]d[ay]|v[sš]echno\s+zmizelo)"),
+                Some(r"(?i)\b(amnesic|blockade|blackout|melting\s+maze|melting\s+floor|locked\s+door|key\s+is\s+no\s+key|mental\s+blank|blok[aá]d[ay]|v[sš]echno\s+zmizelo)\b"),
             ),
             (
                 "gate_actr_topic_relevance",
                 "Evaluate topic relevance using the ACT-R 4-question retrieval gate, cache tangents to the parking buffer, or prune associative drift.",
                 serde_json::to_string(&schema_for!(GateActrTopicRelevanceArgs)).unwrap_or_default(),
-                Some(r"(?i)(tangent|parking\s+buffer|off\s+topic|drift|act-r|relevance\s+gate)"),
+                Some(r"(?i)\b(tangent|parking\s+buffer|off\s+topic|drift|act-r|relevance\s+gate)\b"),
             ),
             (
                 "calibrate_terminology_firewall",
                 "Disambiguate overlapping terms (metaprogram, desire, habit, projection, introspection, self) across NLP, psychoanalysis, cybernetics, and Active Inference.",
                 serde_json::to_string(&schema_for!(CalibrateTerminologyFirewallArgs)).unwrap_or_default(),
-                Some(r"(?i)(nlp|psychoanaly\w*|conflat\w*|disambiguat\w*|polysem\w*|folk\s+desire)"),
+                Some(r"(?i)\b(nlp|psychoanaly\w*|conflat\w*|disambiguat\w*|polysem\w*|folk\s+desire)\b"),
             ),
             (
                 "manage_shorthand_macro",
                 "Capture, verify, or invoke a personal metaprogrammatic shorthand macro or conceptual pact (Tap-In) in the Knowledge Vault.",
                 serde_json::to_string(&schema_for!(ManageShorthandMacroArgs)).unwrap_or_default(),
-                Some(r"(?i)(let's\s+call\s+that|shorthand|macro|tap-in|glass-pane\s+lock|z[aá]mek\s+ze\s+sklen[eě]n[eé]\s+tabule|ulo[zž]\s+to)"),
+                Some(r"(?i)\b(let's\s+call\s+that|shorthand|macro|tap-in|glass-pane\s+lock|z[aá]mek\s+ze\s+sklen[eě]n[eé]\s+tabule|ulo[zž]\s+to)\b"),
             ),
         ];
 
@@ -760,6 +762,12 @@ impl MetacogAssistantEngine {
         }
 
         let mut sessions_guard = self.sessions.write().unwrap();
+        // Bots are reachable by strangers, so memory use must stay bounded.
+        if sessions_guard.len() >= MAX_SESSIONS && !sessions_guard.contains_key(session_id) {
+            if let Some(old) = sessions_guard.keys().next().cloned() {
+                sessions_guard.remove(&old);
+            }
+        }
         let scratchpad = sessions_guard.entry(session_id.to_string()).or_default();
         scratchpad.metareasoning_controller.voe_surprisal_nats = voe_nats;
         scratchpad.metareasoning_controller.overthinking_suppressed = suppress_overthinking;
@@ -834,7 +842,10 @@ impl MetacogAssistantEngine {
                     scratchpad.active_mode = "SHORTHAND_CAPTURE".into();
                     scratchpad.tap_in_protocol_state = "PHASE_3_WEAK_MEASUREMENT_RESONANCE".into();
                     let verified = utterance.to_lowercase().contains("ulož to")
-                        || utterance.to_lowercase().contains("yes");
+                        || utterance
+                            .to_lowercase()
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|w| w == "yes");
                     scratchpad.shorthand_macro_registry.push(ShorthandMacroRecord {
                         macro_id: "MACRO_001".into(),
                         macro_trigger: "Glass-Pane Lock / Zámek ze skleněné tabule".into(),
@@ -856,6 +867,10 @@ impl MetacogAssistantEngine {
                         .act_r_buffer
                         .parking_buffer
                         .push(utterance.chars().take(48).collect());
+                    let parked = &mut scratchpad.act_r_buffer.parking_buffer;
+                    if parked.len() > MAX_PARKED {
+                        parked.remove(0);
+                    }
                     "I have cached that tangential branch in our ACT-R parking buffer so we do not lose it. Returning to our active goal vector at level eight, how does that precision parameter shift your current action policy?"
                 }
                 _ => {
@@ -926,7 +941,7 @@ impl LiveVoiceApiModule {
         ];
         let mut repaired = raw_transcript.to_string();
         for (corrupt, canonical) in repairs {
-            let re = Regex::new(&format!(r"(?i){}", regex::escape(corrupt))).unwrap();
+            let re = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(corrupt))).unwrap();
             repaired = re.replace_all(&repaired, canonical).into_owned();
         }
         repaired
@@ -1080,5 +1095,28 @@ mod tests {
         let n = client_stream.read(&mut resp).await.unwrap();
         assert_eq!(&resp[..n], b"ACK_DUPLEX_OK");
         server_task.await.unwrap();
+    }
+
+    #[test]
+    fn test_every_tool_trigger_matches_plain_text() {
+        let engine = CactusNeedleEngine::initialize_default().unwrap();
+        for (utterance, tool) in [
+            ("audit this rule", "audit_biocomputer_metaprogram"),
+            ("there is a locked door", "navigate_amnesic_maze"),
+            ("this is off topic", "gate_actr_topic_relevance"),
+            ("please disambiguate it", "calibrate_terminology_firewall"),
+            ("save that as shorthand", "manage_shorthand_macro"),
+        ] {
+            let run = engine.run_grammar_constrained_turn(utterance, 5);
+            assert_eq!(run.function_calls[0].name, tool, "{utterance}");
+        }
+    }
+
+    #[test]
+    fn test_stt_repair_replaces_known_mishearings() {
+        assert_eq!(
+            LiveVoiceApiModule::bayesian_phonetic_stt_repair("the glass pain lock"),
+            "the Glass-Pane Lock"
+        );
     }
 }
