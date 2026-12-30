@@ -17,10 +17,11 @@ services:
       - DO_NOT_TRACK=1
       - SQLX_OFFLINE=true
       - PORT=8080
+      - DISCORD_BOT_TOKEN
+      - TELEGRAM_BOT_TOKEN
       - DATABASE_URL=sqlite:///data/knowledge_vault.db
     ports:
-      - "8080:8080"
-      - "50051:50051"
+      - "127.0.0.1:8080:8080"
     deploy:
       resources:
         limits:
